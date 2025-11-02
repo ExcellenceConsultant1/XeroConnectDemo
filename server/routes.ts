@@ -1,15 +1,100 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
-import { storage } from "./storage";
+import { XeroClient } from "xero-node";
+
+let tokenSet: any = null;
+let tenantId: string | null = null;
+
+const xero = new XeroClient({
+  clientId: process.env.XERO_CLIENT_ID || "",
+  clientSecret: process.env.XERO_CLIENT_SECRET || "",
+  redirectUris: [process.env.XERO_REDIRECT_URI || ""],
+  scopes: ["accounting.transactions.read", "accounting.contacts.read", "accounting.settings.read"].join(" "),
+});
 
 export async function registerRoutes(app: Express): Promise<Server> {
-  // put application routes here
-  // prefix all routes with /api
+  
+  app.get("/api/status", (req, res) => {
+    res.json({ connected: !!tokenSet });
+  });
 
-  // use storage to perform CRUD operations on the storage interface
-  // e.g. storage.insertUser(user) or storage.getUserByUsername(username)
+  app.get("/api/connect", async (req, res) => {
+    try {
+      console.log("[Auth] Initiating OAuth flow");
+      const consentUrl = await xero.buildConsentUrl();
+      console.log("[Auth] Redirecting to:", consentUrl);
+      res.redirect(consentUrl);
+    } catch (error) {
+      console.error("[Auth] Error building consent URL:", error);
+      res.status(500).json({ error: "Failed to initiate OAuth" });
+    }
+  });
+
+  app.get("/api/callback", async (req, res) => {
+    try {
+      console.log("[Auth] Callback received with code");
+      const { code } = req.query;
+      
+      if (!code || typeof code !== 'string') {
+        throw new Error("No authorization code received");
+      }
+
+      tokenSet = await xero.apiCallback(process.env.XERO_REDIRECT_URI || "");
+      console.log("[Auth] Token received successfully");
+      
+      await xero.updateTenants();
+      const tenants = xero.tenants;
+      
+      if (tenants && tenants.length > 0) {
+        tenantId = tenants[0].tenantId;
+        console.log("[Auth] Tenant ID:", tenantId);
+      }
+
+      res.redirect("/");
+    } catch (error) {
+      console.error("[Auth] Callback error:", error);
+      res.status(500).json({ error: "Authentication failed" });
+    }
+  });
+
+  app.get("/api/invoices", async (req, res) => {
+    try {
+      if (!tokenSet || !tenantId) {
+        return res.status(401).json({ error: "Not authenticated" });
+      }
+
+      console.log("[API] Fetching invoices");
+      await xero.setTokenSet(tokenSet);
+      
+      const response = await xero.accountingApi.getInvoices(tenantId, undefined, undefined, undefined, undefined, undefined, undefined, undefined, 5);
+      console.log("[API] Invoices fetched:", response.body.invoices?.length || 0);
+      
+      res.json(response.body.invoices || []);
+    } catch (error) {
+      console.error("[API] Error fetching invoices:", error);
+      res.status(500).json({ error: "Failed to fetch invoices" });
+    }
+  });
+
+  app.get("/api/gl", async (req, res) => {
+    try {
+      if (!tokenSet || !tenantId) {
+        return res.status(401).json({ error: "Not authenticated" });
+      }
+
+      console.log("[API] Fetching general ledger accounts");
+      await xero.setTokenSet(tokenSet);
+      
+      const response = await xero.accountingApi.getAccounts(tenantId);
+      console.log("[API] GL accounts fetched:", response.body.accounts?.length || 0);
+      
+      res.json(response.body.accounts || []);
+    } catch (error) {
+      console.error("[API] Error fetching GL:", error);
+      res.status(500).json({ error: "Failed to fetch general ledger" });
+    }
+  });
 
   const httpServer = createServer(app);
-
   return httpServer;
 }
