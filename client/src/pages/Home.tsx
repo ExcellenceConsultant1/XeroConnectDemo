@@ -106,8 +106,13 @@ function InvoicesSection() {
         </Button>
       </CardHeader>
       <CardContent>
-        <div className="space-y-4">
-          {invoices?.map((invoice: any) => (
+        {!invoices || invoices.length === 0 ? (
+          <div className="text-center py-8 text-muted-foreground">
+            No invoices found. Create an invoice in Xero and click Refresh.
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {invoices.map((invoice: any) => (
             <div 
               key={invoice.InvoiceID} 
               className="border rounded-md p-4"
@@ -149,8 +154,9 @@ function InvoicesSection() {
                 </div>
               </div>
             </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
       </CardContent>
     </Card>
   );

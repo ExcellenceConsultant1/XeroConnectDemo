@@ -71,7 +71,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
       console.log("[API] Fetching invoices");
       await xero.setTokenSet(tokenSet);
       
-      const response = await xero.accountingApi.getInvoices(tenantId, undefined, undefined, undefined, undefined, undefined, undefined, undefined, 5);
+      const response = await xero.accountingApi.getInvoices(
+        tenantId,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        ['DRAFT', 'SUBMITTED', 'AUTHORISED', 'PAID', 'VOIDED'],
+        undefined,
+        undefined,
+        5
+      );
       console.log("[API] Invoices fetched:", response.body.invoices?.length || 0);
       
       res.json(response.body.invoices || []);
