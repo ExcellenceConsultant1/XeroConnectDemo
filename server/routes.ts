@@ -30,7 +30,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.get("/api/callback", async (req, res) => {
+  app.get("/callback", async (req, res) => {
     try {
       console.log("[Auth] Callback received with code");
       const { code } = req.query;
