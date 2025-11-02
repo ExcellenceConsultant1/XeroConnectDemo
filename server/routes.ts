@@ -33,13 +33,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.get("/callback", async (req, res) => {
     try {
       console.log("[Auth] Callback received with code");
-      const { code } = req.query;
       
-      if (!code || typeof code !== 'string') {
-        throw new Error("No authorization code received");
-      }
+      const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
+      console.log("[Auth] Full callback URL:", fullUrl);
 
-      tokenSet = await xero.apiCallback(process.env.XERO_REDIRECT_URI || "");
+      tokenSet = await xero.apiCallback(fullUrl);
       console.log("[Auth] Token received successfully");
       
       await xero.updateTenants();
