@@ -18,6 +18,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
     res.json({ connected: !!tokenSet });
   });
 
+  app.post("/api/disconnect", (req, res) => {
+    console.log("[Auth] Disconnecting from Xero");
+    tokenSet = null;
+    tenantId = null;
+    res.json({ success: true });
+  });
+
   app.get("/api/connect", async (req, res) => {
     try {
       console.log("[Auth] Initiating OAuth flow");

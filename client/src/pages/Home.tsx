@@ -1,16 +1,30 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Loader2 } from "lucide-react";
+import { apiRequest, queryClient } from "@/lib/queryClient";
 
 export default function Home() {
   const { data: status } = useQuery({
     queryKey: ["/api/status"],
   });
 
+  const disconnectMutation = useMutation({
+    mutationFn: () => apiRequest("POST", "/api/disconnect"),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/status"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/invoices"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/gl"] });
+    },
+  });
+
   const handleConnect = () => {
     window.location.href = "/api/connect";
+  };
+
+  const handleDisconnect = () => {
+    disconnectMutation.mutate();
   };
 
   return (
@@ -19,7 +33,17 @@ export default function Home() {
         <div className="flex items-center justify-between mb-8 border-b pb-4">
           <h1 className="text-3xl font-bold" data-testid="text-title">Xero Integration Demo</h1>
           {status?.connected && (
-            <Badge variant="default" data-testid="badge-status">Connected</Badge>
+            <div className="flex items-center gap-4">
+              <Badge variant="default" data-testid="badge-status">Connected</Badge>
+              <Button 
+                variant="outline" 
+                onClick={handleDisconnect}
+                disabled={disconnectMutation.isPending}
+                data-testid="button-disconnect"
+              >
+                {disconnectMutation.isPending ? "Disconnecting..." : "Disconnect"}
+              </Button>
+            </div>
           )}
         </div>
 
