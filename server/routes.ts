@@ -9,7 +9,7 @@ const xero = new XeroClient({
   clientId: process.env.XERO_CLIENT_ID || "",
   clientSecret: process.env.XERO_CLIENT_SECRET || "",
   redirectUris: [process.env.XERO_REDIRECT_URI || ""],
-  scopes: ["accounting.transactions.read", "accounting.contacts.read", "accounting.settings.read"].join(" "),
+  scopes: ["accounting.transactions.read", "accounting.contacts.read", "accounting.settings.read"],
 });
 
 export async function registerRoutes(app: Express): Promise<Server> {
