@@ -210,19 +210,19 @@ function GeneralLedgerSection() {
             <tbody>
               {glData?.map((account: any, index: number) => (
                 <tr 
-                  key={account.AccountID} 
+                  key={account.accountID} 
                   className={index % 2 === 0 ? "bg-muted/30" : ""}
-                  data-testid={`gl-row-${account.AccountID}`}
+                  data-testid={`gl-row-${account.accountID}`}
                 >
-                  <td className="p-2" data-testid={`text-code-${account.AccountID}`}>{account.Code}</td>
-                  <td className="p-2" data-testid={`text-name-${account.AccountID}`}>{account.Name}</td>
-                  <td className="p-2" data-testid={`text-type-${account.AccountID}`}>{account.Type}</td>
+                  <td className="p-2" data-testid={`text-code-${account.accountID}`}>{account.code}</td>
+                  <td className="p-2" data-testid={`text-name-${account.accountID}`}>{account.name}</td>
+                  <td className="p-2" data-testid={`text-type-${account.accountID}`}>{account.type}</td>
                   <td className="p-2">
                     <Badge 
-                      variant={account.Status === "ACTIVE" ? "default" : "secondary"}
-                      data-testid={`badge-status-${account.AccountID}`}
+                      variant={account.status === "ACTIVE" ? "default" : "secondary"}
+                      data-testid={`badge-status-${account.accountID}`}
                     >
-                      {account.Status}
+                      {account.status}
                     </Badge>
                   </td>
                 </tr>
