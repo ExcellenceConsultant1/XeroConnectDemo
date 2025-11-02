@@ -72,7 +72,7 @@ export default function Home() {
 }
 
 function InvoicesSection() {
-  const { data: invoices, isLoading } = useQuery({
+  const { data: invoices, isLoading, refetch, isFetching } = useQuery({
     queryKey: ["/api/invoices"],
   });
 
@@ -93,8 +93,17 @@ function InvoicesSection() {
 
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="flex flex-row items-center justify-between gap-4">
         <CardTitle>Recent Invoices (First 5)</CardTitle>
+        <Button 
+          variant="outline" 
+          size="sm"
+          onClick={() => refetch()}
+          disabled={isFetching}
+          data-testid="button-refresh-invoices"
+        >
+          {isFetching ? "Refreshing..." : "Refresh"}
+        </Button>
       </CardHeader>
       <CardContent>
         <div className="space-y-4">
@@ -148,7 +157,7 @@ function InvoicesSection() {
 }
 
 function GeneralLedgerSection() {
-  const { data: glData, isLoading } = useQuery({
+  const { data: glData, isLoading, refetch, isFetching } = useQuery({
     queryKey: ["/api/gl"],
   });
 
@@ -169,8 +178,17 @@ function GeneralLedgerSection() {
 
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="flex flex-row items-center justify-between gap-4">
         <CardTitle>General Ledger Accounts</CardTitle>
+        <Button 
+          variant="outline" 
+          size="sm"
+          onClick={() => refetch()}
+          disabled={isFetching}
+          data-testid="button-refresh-gl"
+        >
+          {isFetching ? "Refreshing..." : "Refresh"}
+        </Button>
       </CardHeader>
       <CardContent>
         <div className="overflow-x-auto">
