@@ -9,7 +9,7 @@ const xero = new XeroClient({
   clientId: process.env.XERO_CLIENT_ID || "",
   clientSecret: process.env.XERO_CLIENT_SECRET || "",
   redirectUris: [process.env.XERO_REDIRECT_URI || ""],
-  scopes: ["accounting.transactions.read", "accounting.contacts.read", "accounting.settings.read"],
+  scopes: ["accounting.transactions.read", "accounting.contacts.read", "accounting.settings.read", "accounting.reports.read"],
 });
 
 export async function registerRoutes(app: Express): Promise<Server> {
@@ -107,6 +107,44 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("[API] Error fetching GL:", error);
       res.status(500).json({ error: "Failed to fetch general ledger" });
+    }
+  });
+
+  app.get("/api/reports/profit-loss", async (req, res) => {
+    try {
+      if (!tokenSet || !tenantId) {
+        return res.status(401).json({ error: "Not authenticated" });
+      }
+
+      console.log("[API] Fetching Profit & Loss report");
+      await xero.setTokenSet(tokenSet);
+      
+      const response = await xero.accountingApi.getReportProfitAndLoss(tenantId);
+      console.log("[API] Profit & Loss report fetched");
+      
+      res.json(response.body.reports?.[0] || {});
+    } catch (error) {
+      console.error("[API] Error fetching Profit & Loss:", error);
+      res.status(500).json({ error: "Failed to fetch Profit & Loss report" });
+    }
+  });
+
+  app.get("/api/reports/balance-sheet", async (req, res) => {
+    try {
+      if (!tokenSet || !tenantId) {
+        return res.status(401).json({ error: "Not authenticated" });
+      }
+
+      console.log("[API] Fetching Balance Sheet report");
+      await xero.setTokenSet(tokenSet);
+      
+      const response = await xero.accountingApi.getReportBalanceSheet(tenantId);
+      console.log("[API] Balance Sheet report fetched");
+      
+      res.json(response.body.reports?.[0] || {});
+    } catch (error) {
+      console.error("[API] Error fetching Balance Sheet:", error);
+      res.status(500).json({ error: "Failed to fetch Balance Sheet report" });
     }
   });
 

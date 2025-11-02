@@ -16,6 +16,8 @@ export default function Home() {
       queryClient.invalidateQueries({ queryKey: ["/api/status"] });
       queryClient.invalidateQueries({ queryKey: ["/api/invoices"] });
       queryClient.invalidateQueries({ queryKey: ["/api/gl"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/reports/profit-loss"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/reports/balance-sheet"] });
     },
   });
 
@@ -50,7 +52,7 @@ export default function Home() {
         {!status?.connected ? (
           <div className="text-center py-12">
             <p className="text-muted-foreground mb-6" data-testid="text-description">
-              Connect your Xero account to view invoices and general ledger data
+              Connect your Xero account to view invoices, general ledger data, and financial reports
             </p>
             <Button 
               onClick={handleConnect}
@@ -64,6 +66,7 @@ export default function Home() {
           <div className="space-y-8">
             <InvoicesSection />
             <GeneralLedgerSection />
+            <ReportsSection />
           </div>
         )}
       </div>
@@ -159,6 +162,96 @@ function InvoicesSection() {
         )}
       </CardContent>
     </Card>
+  );
+}
+
+function ReportsSection() {
+  const { data: profitLoss, isLoading: plLoading, refetch: refetchPL, isFetching: plFetching } = useQuery({
+    queryKey: ["/api/reports/profit-loss"],
+  });
+
+  const { data: balanceSheet, isLoading: bsLoading, refetch: refetchBS, isFetching: bsFetching } = useQuery({
+    queryKey: ["/api/reports/balance-sheet"],
+  });
+
+  return (
+    <div className="space-y-8">
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between gap-4">
+          <CardTitle>Profit & Loss Report</CardTitle>
+          <Button 
+            variant="outline" 
+            size="sm"
+            onClick={() => refetchPL()}
+            disabled={plFetching}
+            data-testid="button-refresh-profit-loss"
+          >
+            {plFetching ? "Refreshing..." : "Refresh"}
+          </Button>
+        </CardHeader>
+        <CardContent>
+          {plLoading ? (
+            <div className="flex items-center justify-center py-8">
+              <Loader2 className="h-6 w-6 animate-spin" />
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <p className="text-sm text-muted-foreground">
+                Report Date: {profitLoss?.reportDate || 'N/A'}
+              </p>
+              <p className="text-sm">
+                {profitLoss?.reportName || 'No report data available'}
+              </p>
+              {profitLoss?.rows && profitLoss.rows.length > 0 && (
+                <div className="mt-4 p-4 bg-muted/30 rounded-md">
+                  <p className="text-sm font-medium">
+                    Report loaded successfully with {profitLoss.rows.length} sections
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between gap-4">
+          <CardTitle>Balance Sheet Report</CardTitle>
+          <Button 
+            variant="outline" 
+            size="sm"
+            onClick={() => refetchBS()}
+            disabled={bsFetching}
+            data-testid="button-refresh-balance-sheet"
+          >
+            {bsFetching ? "Refreshing..." : "Refresh"}
+          </Button>
+        </CardHeader>
+        <CardContent>
+          {bsLoading ? (
+            <div className="flex items-center justify-center py-8">
+              <Loader2 className="h-6 w-6 animate-spin" />
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <p className="text-sm text-muted-foreground">
+                Report Date: {balanceSheet?.reportDate || 'N/A'}
+              </p>
+              <p className="text-sm">
+                {balanceSheet?.reportName || 'No report data available'}
+              </p>
+              {balanceSheet?.rows && balanceSheet.rows.length > 0 && (
+                <div className="mt-4 p-4 bg-muted/30 rounded-md">
+                  <p className="text-sm font-medium">
+                    Report loaded successfully with {balanceSheet.rows.length} sections
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
   );
 }
 
