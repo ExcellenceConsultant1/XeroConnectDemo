@@ -246,6 +246,68 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.get("/api/download-reports", async (req, res) => {
+    try {
+      if (!tokenSet) {
+        return res.status(401).json({ error: "Not authenticated" });
+      }
+
+      console.log("[API] Downloading reports for all connected organizations");
+      await ensureValidToken();
+      await xero.updateTenants();
+      
+      const tenants = xero.tenants || [];
+      console.log("[API] Processing", tenants.length, "organizations for download");
+      
+      const allReports = [];
+      
+      for (const tenant of tenants) {
+        try {
+          console.log(`[API] Fetching reports for download: ${tenant.tenantName} (${tenant.tenantId})`);
+          
+          const plResponse = await xero.accountingApi.getReportProfitAndLoss(tenant.tenantId);
+          const bsResponse = await xero.accountingApi.getReportBalanceSheet(tenant.tenantId);
+          
+          allReports.push({
+            tenantId: tenant.tenantId,
+            tenantName: tenant.tenantName,
+            tenantType: tenant.tenantType,
+            profitLoss: plResponse.body.reports?.[0] || null,
+            balanceSheet: bsResponse.body.reports?.[0] || null,
+          });
+          
+          console.log(`[API] Successfully fetched reports for ${tenant.tenantName}`);
+        } catch (error) {
+          console.error(`[API] Error fetching reports for ${tenant.tenantName}:`, error);
+          allReports.push({
+            tenantId: tenant.tenantId,
+            tenantName: tenant.tenantName,
+            tenantType: tenant.tenantType,
+            error: "Failed to fetch reports for this organization",
+          });
+        }
+      }
+      
+      const timestamp = new Date().toISOString().split('T')[0];
+      const filename = `xero-reports-${timestamp}.json`;
+      
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      
+      const downloadData = {
+        generatedAt: new Date().toISOString(),
+        totalOrganizations: tenants.length,
+        reports: allReports,
+      };
+      
+      console.log("[API] Sending download file:", filename);
+      res.json(downloadData);
+    } catch (error) {
+      console.error("[API] Error in download-reports:", error);
+      res.status(500).json({ error: "Failed to download reports" });
+    }
+  });
+
   const httpServer = createServer(app);
   return httpServer;
 }
