@@ -1,6 +1,8 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { XeroClient } from "xero-node";
+import PDFDocument from "pdfkit";
+import ExcelJS from "exceljs";
 
 let tokenSet: any = null;
 let tenantId: string | null = null;
@@ -252,7 +254,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(401).json({ error: "Not authenticated" });
       }
 
-      console.log("[API] Downloading reports for all connected organizations");
+      const format = (req.query.format as string) || 'json';
+      console.log(`[API] Downloading reports for all connected organizations in ${format} format`);
+      
       await ensureValidToken();
       await xero.updateTenants();
       
@@ -289,19 +293,130 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       
       const timestamp = new Date().toISOString().split('T')[0];
-      const filename = `xero-reports-${timestamp}.json`;
       
-      res.setHeader('Content-Type', 'application/json');
-      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-      
-      const downloadData = {
-        generatedAt: new Date().toISOString(),
-        totalOrganizations: tenants.length,
-        reports: allReports,
-      };
-      
-      console.log("[API] Sending download file:", filename);
-      res.json(downloadData);
+      if (format === 'pdf') {
+        const filename = `xero-reports-${timestamp}.pdf`;
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+        
+        const doc = new PDFDocument({ margin: 50 });
+        doc.pipe(res);
+        
+        doc.fontSize(20).text('Xero Multi-Tenant Reports', { align: 'center' });
+        doc.fontSize(12).text(`Generated: ${new Date().toLocaleString()}`, { align: 'center' });
+        doc.fontSize(12).text(`Total Organizations: ${tenants.length}`, { align: 'center' });
+        doc.moveDown(2);
+        
+        allReports.forEach((report: any, index: number) => {
+          if (index > 0) {
+            doc.addPage();
+          }
+          
+          doc.fontSize(16).text(report.tenantName, { underline: true });
+          doc.fontSize(10).text(`Type: ${report.tenantType}`);
+          doc.fontSize(10).text(`Tenant ID: ${report.tenantId}`);
+          doc.moveDown();
+          
+          if (report.error) {
+            doc.fontSize(12).fillColor('red').text(`Error: ${report.error}`);
+          } else {
+            doc.fontSize(14).fillColor('black').text('Profit & Loss Report', { underline: true });
+            doc.fontSize(10).text(`Report Date: ${report.profitLoss?.reportDate || 'N/A'}`);
+            doc.fontSize(10).text(`Report Name: ${report.profitLoss?.reportName || 'N/A'}`);
+            if (report.profitLoss?.rows) {
+              doc.fontSize(10).text(`Sections: ${report.profitLoss.rows.length}`);
+            }
+            doc.moveDown();
+            
+            doc.fontSize(14).text('Balance Sheet Report', { underline: true });
+            doc.fontSize(10).text(`Report Date: ${report.balanceSheet?.reportDate || 'N/A'}`);
+            doc.fontSize(10).text(`Report Name: ${report.balanceSheet?.reportName || 'N/A'}`);
+            if (report.balanceSheet?.rows) {
+              doc.fontSize(10).text(`Sections: ${report.balanceSheet.rows.length}`);
+            }
+          }
+        });
+        
+        doc.end();
+        console.log("[API] Sending PDF file:", filename);
+        
+      } else if (format === 'excel') {
+        const filename = `xero-reports-${timestamp}.xlsx`;
+        res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+        
+        const workbook = new ExcelJS.Workbook();
+        workbook.creator = 'Xero Integration Demo';
+        workbook.created = new Date();
+        
+        const summarySheet = workbook.addWorksheet('Summary');
+        summarySheet.columns = [
+          { header: 'Organization', key: 'org', width: 30 },
+          { header: 'Type', key: 'type', width: 20 },
+          { header: 'Tenant ID', key: 'tenantId', width: 40 },
+          { header: 'Status', key: 'status', width: 15 },
+        ];
+        
+        summarySheet.getRow(1).font = { bold: true };
+        
+        allReports.forEach((report: any) => {
+          summarySheet.addRow({
+            org: report.tenantName,
+            type: report.tenantType,
+            tenantId: report.tenantId,
+            status: report.error ? 'Error' : 'Success',
+          });
+        });
+        
+        allReports.forEach((report: any) => {
+          if (!report.error) {
+            const sheetName = report.tenantName.substring(0, 31);
+            const sheet = workbook.addWorksheet(sheetName);
+            
+            sheet.addRow(['Organization Report']);
+            sheet.addRow(['Organization:', report.tenantName]);
+            sheet.addRow(['Type:', report.tenantType]);
+            sheet.addRow(['Generated:', new Date().toLocaleString()]);
+            sheet.addRow([]);
+            
+            sheet.addRow(['Profit & Loss Report']);
+            sheet.addRow(['Report Date:', report.profitLoss?.reportDate || 'N/A']);
+            sheet.addRow(['Report Name:', report.profitLoss?.reportName || 'N/A']);
+            if (report.profitLoss?.rows) {
+              sheet.addRow(['Sections:', report.profitLoss.rows.length]);
+            }
+            sheet.addRow([]);
+            
+            sheet.addRow(['Balance Sheet Report']);
+            sheet.addRow(['Report Date:', report.balanceSheet?.reportDate || 'N/A']);
+            sheet.addRow(['Report Name:', report.balanceSheet?.reportName || 'N/A']);
+            if (report.balanceSheet?.rows) {
+              sheet.addRow(['Sections:', report.balanceSheet.rows.length]);
+            }
+            
+            sheet.getRow(1).font = { bold: true, size: 14 };
+            sheet.getRow(6).font = { bold: true };
+            sheet.getRow(11).font = { bold: true };
+          }
+        });
+        
+        await workbook.xlsx.write(res);
+        console.log("[API] Sending Excel file:", filename);
+        
+      } else {
+        const filename = `xero-reports-${timestamp}.json`;
+        res.setHeader('Content-Type', 'application/json');
+        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+        
+        const downloadData = {
+          generatedAt: new Date().toISOString(),
+          totalOrganizations: tenants.length,
+          reports: allReports,
+        };
+        
+        console.log("[API] Sending JSON file:", filename);
+        res.json(downloadData);
+      }
     } catch (error) {
       console.error("[API] Error in download-reports:", error);
       res.status(500).json({ error: "Failed to download reports" });
