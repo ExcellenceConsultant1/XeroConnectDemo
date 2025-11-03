@@ -2,8 +2,9 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Loader2 } from "lucide-react";
+import { Loader2, Download } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 
 export default function Home() {
   const { data: status } = useQuery({
@@ -78,6 +79,7 @@ export default function Home() {
 }
 
 function MultiTenantReportsSection() {
+  const { toast } = useToast();
   const { data: allReports, isLoading, refetch, isFetching } = useQuery({
     queryKey: ["/api/fetch-all-reports"],
     enabled: false,
@@ -91,6 +93,40 @@ function MultiTenantReportsSection() {
     refetch();
   };
 
+  const handleDownloadReports = async () => {
+    try {
+      const response = await fetch('/api/download-reports');
+      
+      if (!response.ok) {
+        throw new Error('Failed to download reports');
+      }
+      
+      const blob = await response.blob();
+      const timestamp = new Date().toISOString().split('T')[0];
+      const filename = `xero-reports-${timestamp}.json`;
+      
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(url);
+      
+      toast({
+        title: "Success",
+        description: `Reports downloaded as ${filename}`,
+      });
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: "Failed to download reports",
+        variant: "destructive",
+      });
+    }
+  };
+
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-4">
@@ -100,15 +136,27 @@ function MultiTenantReportsSection() {
             {connections?.length ? `${connections.length} organization(s) connected` : 'Loading organizations...'}
           </p>
         </div>
-        <Button 
-          variant="default" 
-          size="lg"
-          onClick={handleFetchAllReports}
-          disabled={isFetching}
-          data-testid="button-fetch-all-reports"
-        >
-          {isFetching ? "Fetching..." : "Fetch All Reports"}
-        </Button>
+        <div className="flex gap-2">
+          <Button 
+            variant="default" 
+            size="lg"
+            onClick={handleFetchAllReports}
+            disabled={isFetching}
+            data-testid="button-fetch-all-reports"
+          >
+            {isFetching ? "Fetching..." : "Fetch All Reports"}
+          </Button>
+          <Button 
+            variant="outline" 
+            size="lg"
+            onClick={handleDownloadReports}
+            disabled={!allReports}
+            data-testid="button-download-reports"
+          >
+            <Download className="h-4 w-4 mr-2" />
+            Download Reports
+          </Button>
+        </div>
       </CardHeader>
       <CardContent>
         {isLoading ? (
