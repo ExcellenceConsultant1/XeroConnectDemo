@@ -318,7 +318,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           doc.moveDown();
           
           if (report.error) {
-            doc.fontSize(12).fillColor('red').text(`Error: ${report.error}`);
+            doc.fontSize(12).fillColor('red').text(`Error: ${report.error}`).fillColor('black');
           } else {
             doc.fontSize(14).fillColor('black').text('Profit & Loss Report', { underline: true });
             doc.fontSize(10).text(`Report Date: ${report.profitLoss?.reportDate || 'N/A'}`);
@@ -401,6 +401,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
         
         await workbook.xlsx.write(res);
+        res.end();
         console.log("[API] Sending Excel file:", filename);
         
       } else {
