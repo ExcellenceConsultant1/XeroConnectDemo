@@ -12,6 +12,30 @@ const xero = new XeroClient({
   scopes: ["accounting.transactions.read", "accounting.contacts.read", "accounting.settings.read", "accounting.reports.read"],
 });
 
+async function ensureValidToken() {
+  if (!tokenSet) {
+    throw new Error("Not authenticated");
+  }
+
+  const expiresAt = tokenSet.expires_at;
+  const now = Date.now();
+  
+  if (expiresAt && now >= expiresAt) {
+    console.log("[Auth] Token expired, refreshing...");
+    try {
+      tokenSet = await xero.refreshToken();
+      console.log("[Auth] Token refreshed successfully");
+    } catch (error) {
+      console.error("[Auth] Failed to refresh token:", error);
+      tokenSet = null;
+      tenantId = null;
+      throw new Error("Token refresh failed");
+    }
+  }
+  
+  await xero.setTokenSet(tokenSet);
+}
+
 export async function registerRoutes(app: Express): Promise<Server> {
   
   app.get("/api/status", (req, res) => {
@@ -145,6 +169,79 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("[API] Error fetching Balance Sheet:", error);
       res.status(500).json({ error: "Failed to fetch Balance Sheet report" });
+    }
+  });
+
+  app.get("/api/connections", async (req, res) => {
+    try {
+      if (!tokenSet) {
+        return res.status(401).json({ error: "Not authenticated" });
+      }
+
+      console.log("[API] Fetching connections/tenants");
+      await ensureValidToken();
+      await xero.updateTenants();
+      
+      const tenants = xero.tenants || [];
+      console.log("[API] Found", tenants.length, "connected organizations");
+      
+      res.json(tenants);
+    } catch (error) {
+      console.error("[API] Error fetching connections:", error);
+      res.status(500).json({ error: "Failed to fetch connections" });
+    }
+  });
+
+  app.get("/api/fetch-all-reports", async (req, res) => {
+    try {
+      if (!tokenSet) {
+        return res.status(401).json({ error: "Not authenticated" });
+      }
+
+      console.log("[API] Fetching reports for all connected organizations");
+      await ensureValidToken();
+      await xero.updateTenants();
+      
+      const tenants = xero.tenants || [];
+      console.log("[API] Processing", tenants.length, "organizations");
+      
+      const allReports = [];
+      
+      for (const tenant of tenants) {
+        try {
+          console.log(`[API] Fetching Profit & Loss for ${tenant.tenantName} (${tenant.tenantId})`);
+          
+          const plResponse = await xero.accountingApi.getReportProfitAndLoss(tenant.tenantId);
+          const bsResponse = await xero.accountingApi.getReportBalanceSheet(tenant.tenantId);
+          
+          allReports.push({
+            tenantId: tenant.tenantId,
+            tenantName: tenant.tenantName,
+            tenantType: tenant.tenantType,
+            profitLoss: plResponse.body.reports?.[0] || null,
+            balanceSheet: bsResponse.body.reports?.[0] || null,
+          });
+          
+          console.log(`[API] Successfully fetched reports for ${tenant.tenantName}`);
+        } catch (error) {
+          console.error(`[API] Error fetching reports for ${tenant.tenantName}:`, error);
+          allReports.push({
+            tenantId: tenant.tenantId,
+            tenantName: tenant.tenantName,
+            tenantType: tenant.tenantType,
+            error: "Failed to fetch reports for this organization",
+          });
+        }
+      }
+      
+      console.log("[API] Completed fetching reports for all organizations");
+      res.json({
+        totalOrganizations: tenants.length,
+        reports: allReports,
+      });
+    } catch (error) {
+      console.error("[API] Error in fetch-all-reports:", error);
+      res.status(500).json({ error: "Failed to fetch reports for all organizations" });
     }
   });
 
