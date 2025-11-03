@@ -18,6 +18,8 @@ export default function Home() {
       queryClient.invalidateQueries({ queryKey: ["/api/gl"] });
       queryClient.invalidateQueries({ queryKey: ["/api/reports/profit-loss"] });
       queryClient.invalidateQueries({ queryKey: ["/api/reports/balance-sheet"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/connections"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/fetch-all-reports"] });
     },
   });
 
@@ -64,6 +66,7 @@ export default function Home() {
           </div>
         ) : (
           <div className="space-y-8">
+            <MultiTenantReportsSection />
             <InvoicesSection />
             <GeneralLedgerSection />
             <ReportsSection />
@@ -71,6 +74,116 @@ export default function Home() {
         )}
       </div>
     </div>
+  );
+}
+
+function MultiTenantReportsSection() {
+  const { data: allReports, isLoading, refetch, isFetching } = useQuery({
+    queryKey: ["/api/fetch-all-reports"],
+    enabled: false,
+  });
+
+  const { data: connections } = useQuery({
+    queryKey: ["/api/connections"],
+  });
+
+  const handleFetchAllReports = () => {
+    refetch();
+  };
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-center justify-between gap-4">
+        <div>
+          <CardTitle>Multi-Tenant Reports</CardTitle>
+          <p className="text-sm text-muted-foreground mt-1">
+            {connections?.length ? `${connections.length} organization(s) connected` : 'Loading organizations...'}
+          </p>
+        </div>
+        <Button 
+          variant="default" 
+          size="lg"
+          onClick={handleFetchAllReports}
+          disabled={isFetching}
+          data-testid="button-fetch-all-reports"
+        >
+          {isFetching ? "Fetching..." : "Fetch All Reports"}
+        </Button>
+      </CardHeader>
+      <CardContent>
+        {isLoading ? (
+          <div className="flex items-center justify-center py-8">
+            <Loader2 className="h-6 w-6 animate-spin" />
+          </div>
+        ) : allReports ? (
+          <div className="space-y-6">
+            <div className="p-4 bg-muted/30 rounded-md">
+              <p className="text-sm font-medium">
+                Successfully fetched reports from {allReports.totalOrganizations} organization(s)
+              </p>
+            </div>
+            
+            {allReports.reports?.map((orgReport: any) => (
+              <div 
+                key={orgReport.tenantId} 
+                className="border rounded-md p-6 space-y-4"
+                data-testid={`org-report-${orgReport.tenantId}`}
+              >
+                <div className="flex items-center justify-between border-b pb-3">
+                  <div>
+                    <h3 className="text-lg font-semibold" data-testid={`org-name-${orgReport.tenantId}`}>
+                      {orgReport.tenantName}
+                    </h3>
+                    <p className="text-sm text-muted-foreground">
+                      Type: {orgReport.tenantType} • ID: {orgReport.tenantId?.substring(0, 8)}...
+                    </p>
+                  </div>
+                  {orgReport.error ? (
+                    <Badge variant="destructive">Error</Badge>
+                  ) : (
+                    <Badge variant="default">Success</Badge>
+                  )}
+                </div>
+
+                {orgReport.error ? (
+                  <p className="text-sm text-destructive">{orgReport.error}</p>
+                ) : (
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <div className="p-4 bg-muted/20 rounded-md">
+                      <h4 className="font-medium mb-2">Profit & Loss</h4>
+                      <p className="text-sm text-muted-foreground">
+                        Report Date: {orgReport.profitLoss?.reportDate || 'N/A'}
+                      </p>
+                      {orgReport.profitLoss?.rows && (
+                        <p className="text-sm mt-1">
+                          {orgReport.profitLoss.rows.length} sections loaded
+                        </p>
+                      )}
+                    </div>
+                    
+                    <div className="p-4 bg-muted/20 rounded-md">
+                      <h4 className="font-medium mb-2">Balance Sheet</h4>
+                      <p className="text-sm text-muted-foreground">
+                        Report Date: {orgReport.balanceSheet?.reportDate || 'N/A'}
+                      </p>
+                      {orgReport.balanceSheet?.rows && (
+                        <p className="text-sm mt-1">
+                          {orgReport.balanceSheet.rows.length} sections loaded
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="text-center py-8 text-muted-foreground">
+            Click "Fetch All Reports" to automatically retrieve Profit & Loss and Balance Sheet reports from all connected Xero organizations.
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 

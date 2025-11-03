@@ -17,11 +17,12 @@ async function ensureValidToken() {
     throw new Error("Not authenticated");
   }
 
-  const expiresAt = tokenSet.expires_at;
-  const now = Date.now();
+  const expiresAtSeconds = tokenSet.expires_at;
+  const nowMillis = Date.now();
+  const bufferMillis = 60000;
   
-  if (expiresAt && now >= expiresAt) {
-    console.log("[Auth] Token expired, refreshing...");
+  if (expiresAtSeconds && nowMillis >= (expiresAtSeconds * 1000 - bufferMillis)) {
+    console.log("[Auth] Token expired or expiring soon, refreshing...");
     try {
       tokenSet = await xero.refreshToken();
       console.log("[Auth] Token refreshed successfully");
@@ -93,7 +94,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       console.log("[API] Fetching invoices");
-      await xero.setTokenSet(tokenSet);
+      await ensureValidToken();
       
       const response = await xero.accountingApi.getInvoices(
         tenantId,
@@ -122,7 +123,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       console.log("[API] Fetching general ledger accounts");
-      await xero.setTokenSet(tokenSet);
+      await ensureValidToken();
       
       const response = await xero.accountingApi.getAccounts(tenantId);
       console.log("[API] GL accounts fetched:", response.body.accounts?.length || 0);
@@ -141,7 +142,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       console.log("[API] Fetching Profit & Loss report");
-      await xero.setTokenSet(tokenSet);
+      await ensureValidToken();
       
       const response = await xero.accountingApi.getReportProfitAndLoss(tenantId);
       console.log("[API] Profit & Loss report fetched");
@@ -160,7 +161,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       console.log("[API] Fetching Balance Sheet report");
-      await xero.setTokenSet(tokenSet);
+      await ensureValidToken();
       
       const response = await xero.accountingApi.getReportBalanceSheet(tenantId);
       console.log("[API] Balance Sheet report fetched");
