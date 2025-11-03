@@ -1,10 +1,18 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Loader2, Download } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 export default function Home() {
   const { data: status } = useQuery({
@@ -80,6 +88,7 @@ export default function Home() {
 
 function MultiTenantReportsSection() {
   const { toast } = useToast();
+  const [downloadFormat, setDownloadFormat] = useState<string>("json");
   const { data: allReports, isLoading, refetch, isFetching } = useQuery({
     queryKey: ["/api/fetch-all-reports"],
     enabled: false,
@@ -95,7 +104,7 @@ function MultiTenantReportsSection() {
 
   const handleDownloadReports = async () => {
     try {
-      const response = await fetch('/api/download-reports');
+      const response = await fetch(`/api/download-reports?format=${downloadFormat}`);
       
       if (!response.ok) {
         throw new Error('Failed to download reports');
@@ -103,7 +112,15 @@ function MultiTenantReportsSection() {
       
       const blob = await response.blob();
       const timestamp = new Date().toISOString().split('T')[0];
-      const filename = `xero-reports-${timestamp}.json`;
+      
+      const extensions: { [key: string]: string } = {
+        json: 'json',
+        pdf: 'pdf',
+        excel: 'xlsx',
+      };
+      
+      const extension = extensions[downloadFormat] || 'json';
+      const filename = `xero-reports-${timestamp}.${extension}`;
       
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
@@ -136,7 +153,7 @@ function MultiTenantReportsSection() {
             {connections?.length ? `${connections.length} organization(s) connected` : 'Loading organizations...'}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-2 items-center">
           <Button 
             variant="default" 
             size="lg"
@@ -146,6 +163,16 @@ function MultiTenantReportsSection() {
           >
             {isFetching ? "Fetching..." : "Fetch All Reports"}
           </Button>
+          <Select value={downloadFormat} onValueChange={setDownloadFormat}>
+            <SelectTrigger className="w-32" data-testid="select-format">
+              <SelectValue placeholder="Format" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="json">JSON</SelectItem>
+              <SelectItem value="pdf">PDF</SelectItem>
+              <SelectItem value="excel">Excel</SelectItem>
+            </SelectContent>
+          </Select>
           <Button 
             variant="outline" 
             size="lg"
@@ -154,7 +181,7 @@ function MultiTenantReportsSection() {
             data-testid="button-download-reports"
           >
             <Download className="h-4 w-4 mr-2" />
-            Download Reports
+            Download
           </Button>
         </div>
       </CardHeader>
