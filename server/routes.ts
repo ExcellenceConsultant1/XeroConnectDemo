@@ -3,9 +3,7 @@ import { createServer, type Server } from "http";
 import { XeroClient } from "xero-node";
 import PDFDocument from "pdfkit";
 import ExcelJS from "exceljs";
-
-let tokenSet: any = null;
-let tenantId: string | null = null;
+import { storage } from "./storage";
 
 const xero = new XeroClient({
   clientId: process.env.XERO_CLIENT_ID || "",
@@ -14,10 +12,27 @@ const xero = new XeroClient({
   scopes: ["accounting.transactions.read", "accounting.contacts.read", "accounting.settings.read", "accounting.reports.read"],
 });
 
+async function getFirstTenantId(): Promise<string> {
+  await xero.updateTenants();
+  const tenants = xero.tenants;
+  if (!tenants || tenants.length === 0) {
+    throw new Error("No Xero organizations connected");
+  }
+  return tenants[0].tenantId;
+}
+
 async function ensureValidToken() {
-  if (!tokenSet) {
+  const dbToken = await storage.getXeroToken();
+  
+  if (!dbToken || !dbToken.accessToken || !dbToken.refreshToken) {
     throw new Error("Not authenticated");
   }
+
+  const tokenSet = {
+    access_token: dbToken.accessToken,
+    refresh_token: dbToken.refreshToken,
+    expires_at: dbToken.expiresAt ?? undefined,
+  };
 
   const expiresAtSeconds = tokenSet.expires_at;
   const nowMillis = Date.now();
@@ -26,29 +41,34 @@ async function ensureValidToken() {
   if (expiresAtSeconds && nowMillis >= (expiresAtSeconds * 1000 - bufferMillis)) {
     console.log("[Auth] Token expired or expiring soon, refreshing...");
     try {
-      tokenSet = await xero.refreshToken();
-      console.log("[Auth] Token refreshed successfully");
+      const newTokenSet = await xero.refreshToken();
+      await storage.saveXeroToken({
+        accessToken: newTokenSet.access_token,
+        refreshToken: newTokenSet.refresh_token,
+        expiresAt: newTokenSet.expires_at,
+      });
+      await xero.setTokenSet(newTokenSet);
+      console.log("[Auth] Token refreshed successfully and saved to database");
     } catch (error) {
       console.error("[Auth] Failed to refresh token:", error);
-      tokenSet = null;
-      tenantId = null;
+      await storage.clearXeroTokens();
       throw new Error("Token refresh failed");
     }
+  } else {
+    await xero.setTokenSet(tokenSet);
   }
-  
-  await xero.setTokenSet(tokenSet);
 }
 
 export async function registerRoutes(app: Express): Promise<Server> {
   
-  app.get("/api/status", (req, res) => {
-    res.json({ connected: !!tokenSet });
+  app.get("/api/status", async (req, res) => {
+    const dbToken = await storage.getXeroToken();
+    res.json({ connected: !!dbToken?.accessToken });
   });
 
-  app.post("/api/disconnect", (req, res) => {
+  app.post("/api/disconnect", async (req, res) => {
     console.log("[Auth] Disconnecting from Xero");
-    tokenSet = null;
-    tenantId = null;
+    await storage.clearXeroTokens();
     res.json({ success: true });
   });
 
@@ -71,15 +91,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
       console.log("[Auth] Full callback URL:", fullUrl);
 
-      tokenSet = await xero.apiCallback(fullUrl);
+      const tokenSet = await xero.apiCallback(fullUrl);
       console.log("[Auth] Token received successfully");
+      
+      await storage.saveXeroToken({
+        accessToken: tokenSet.access_token,
+        refreshToken: tokenSet.refresh_token,
+        expiresAt: tokenSet.expires_at,
+      });
+      console.log("[Auth] Token saved to database");
       
       await xero.updateTenants();
       const tenants = xero.tenants;
       
       if (tenants && tenants.length > 0) {
-        tenantId = tenants[0].tenantId;
-        console.log("[Auth] Tenant ID:", tenantId);
+        console.log("[Auth] Connected to", tenants.length, "organization(s)");
       }
 
       res.redirect("/");
@@ -91,12 +117,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get("/api/invoices", async (req, res) => {
     try {
-      if (!tokenSet || !tenantId) {
-        return res.status(401).json({ error: "Not authenticated" });
-      }
-
       console.log("[API] Fetching invoices");
       await ensureValidToken();
+      const tenantId = await getFirstTenantId();
       
       const response = await xero.accountingApi.getInvoices(
         tenantId,
@@ -120,12 +143,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get("/api/gl", async (req, res) => {
     try {
-      if (!tokenSet || !tenantId) {
-        return res.status(401).json({ error: "Not authenticated" });
-      }
-
       console.log("[API] Fetching general ledger accounts");
       await ensureValidToken();
+      const tenantId = await getFirstTenantId();
       
       const response = await xero.accountingApi.getAccounts(tenantId);
       console.log("[API] GL accounts fetched:", response.body.accounts?.length || 0);
@@ -139,12 +159,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get("/api/reports/profit-loss", async (req, res) => {
     try {
-      if (!tokenSet || !tenantId) {
-        return res.status(401).json({ error: "Not authenticated" });
-      }
-
       console.log("[API] Fetching Profit & Loss report");
       await ensureValidToken();
+      const tenantId = await getFirstTenantId();
       
       const response = await xero.accountingApi.getReportProfitAndLoss(tenantId);
       console.log("[API] Profit & Loss report fetched");
@@ -158,12 +175,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get("/api/reports/balance-sheet", async (req, res) => {
     try {
-      if (!tokenSet || !tenantId) {
-        return res.status(401).json({ error: "Not authenticated" });
-      }
-
       console.log("[API] Fetching Balance Sheet report");
       await ensureValidToken();
+      const tenantId = await getFirstTenantId();
       
       const response = await xero.accountingApi.getReportBalanceSheet(tenantId);
       console.log("[API] Balance Sheet report fetched");
@@ -177,10 +191,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get("/api/connections", async (req, res) => {
     try {
-      if (!tokenSet) {
-        return res.status(401).json({ error: "Not authenticated" });
-      }
-
       console.log("[API] Fetching connections/tenants");
       await ensureValidToken();
       await xero.updateTenants();
@@ -197,10 +207,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get("/api/fetch-all-reports", async (req, res) => {
     try {
-      if (!tokenSet) {
-        return res.status(401).json({ error: "Not authenticated" });
-      }
-
       console.log("[API] Fetching reports for all connected organizations");
       await ensureValidToken();
       await xero.updateTenants();
@@ -250,10 +256,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get("/api/download-reports", async (req, res) => {
     try {
-      if (!tokenSet) {
-        return res.status(401).json({ error: "Not authenticated" });
-      }
-
       const format = (req.query.format as string) || 'json';
       console.log(`[API] Downloading reports for all connected organizations in ${format} format`);
       
