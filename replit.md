@@ -2,9 +2,9 @@
 
 ## Overview
 
-This is a Node.js web application that demonstrates OAuth2 integration with the Xero Accounting API. The application allows users to authenticate with Xero and retrieve accounting data including invoices and general ledger accounts. It's built as a developer testing tool with a focus on clarity and functional design over visual complexity.
+This is a Node.js web application that demonstrates OAuth2 integration with the Xero Accounting API. The application allows users to authenticate with Xero and retrieve accounting data including invoices, general ledger accounts, and financial reports (Profit & Loss, Balance Sheet) from all connected organizations. It features persistent token storage in PostgreSQL and intelligent financial data parsing to extract key metrics like Revenue, Gross Profit, Expenses, and Net Profit.
 
-The application uses a full-stack TypeScript architecture with Express on the backend and React on the frontend, featuring a clean and minimal UI optimized for displaying financial data.
+The application uses a full-stack TypeScript architecture with Express on the backend and React on the frontend, featuring a clean and minimal UI optimized for displaying financial data. Reports can be downloaded in multiple formats (JSON, PDF, Excel) with actual financial values.
 
 ## User Preferences
 
@@ -61,10 +61,11 @@ Preferred communication style: Simple, everyday language.
 - Backend: esbuild for server bundle to `dist/index.js`
 - Platform: Node with external packages, ESM format
 
-**Session Management**: In-memory storage pattern
-- Custom storage interface (`IStorage`) with memory implementation
+**Storage Architecture**: PostgreSQL with Drizzle ORM
+- Custom storage interface (`IStorage`) with database implementation (`DbStorage`)
 - User storage with UUID generation
-- Token storage for OAuth (in-memory, non-persistent)
+- OAuth token persistence in PostgreSQL for production-ready authentication
+- Automatic token refresh with database updates
 
 ### Authentication & Authorization
 
@@ -72,12 +73,14 @@ Preferred communication style: Simple, everyday language.
 - Client credentials stored as environment variables (XERO_CLIENT_ID, XERO_CLIENT_SECRET, XERO_REDIRECT_URI)
 - Authorization code flow with token exchange
 - Token refresh mechanism with 60-second buffer before expiration
-- In-memory token storage (tokens lost on server restart)
+- **Persistent token storage in PostgreSQL** - tokens survive server restarts
+- Automatic token refresh updates database with new tokens
 - Required scopes: accounting.transactions.read, accounting.contacts.read, accounting.settings.read, accounting.reports.read
 
 **Security Considerations**:
-- Tokens stored in-memory (suitable for development/testing, not production)
-- No persistent session storage
+- OAuth tokens persisted in encrypted PostgreSQL database (Neon serverless)
+- Automatic token refresh ensures uninterrupted API access
+- WebSocket configuration for Neon database using ws package
 - Environment-based credential management
 
 ### Data Storage
@@ -88,21 +91,25 @@ Preferred communication style: Simple, everyday language.
 - Database connection via `@neondatabase/serverless`
 
 **Database Schema**:
-- Users table with UUID primary keys, username, and password fields
+- `users` table: UUID primary keys, username, and password fields
+- `xero_tokens` table: OAuth token persistence (access_token, refresh_token, expires_at)
 - Zod validation schemas generated from Drizzle schemas
-
-**Note**: While Drizzle and PostgreSQL are configured, the current Xero integration primarily uses in-memory storage for OAuth tokens and may not fully utilize the database layer.
+- WebSocket support configured for Neon serverless database
 
 ### API Structure
 
 **REST Endpoints**:
-- `GET /api/status` - Returns OAuth connection status
+- `GET /api/status` - Returns OAuth connection status (checks database for tokens)
 - `GET /api/connect` - Initiates OAuth authorization flow
-- `GET /api/callback` - OAuth callback handler for token exchange
-- `POST /api/disconnect` - Clears stored tokens and tenant information
+- `GET /api/callback` - OAuth callback handler for token exchange and database storage
+- `POST /api/disconnect` - Clears stored tokens from database
 - `GET /api/invoices` - Fetches first 5 invoices (requires authentication)
 - `GET /api/gl` - Fetches general ledger accounts (requires authentication)
-- Additional report endpoints referenced in frontend code (profit-loss, balance-sheet, connections, fetch-all-reports)
+- `GET /api/reports/profit-loss` - Fetches Profit & Loss report for first organization
+- `GET /api/reports/balance-sheet` - Fetches Balance Sheet report for first organization
+- `GET /api/connections` - Lists all connected Xero organizations
+- `GET /api/fetch-all-reports` - Fetches P&L and Balance Sheet for ALL organizations with parsed financial data
+- `GET /api/download-reports?format={json|pdf|excel}` - Downloads multi-organization reports with actual financial values
 
 **Error Handling**:
 - Automatic token refresh on expiration

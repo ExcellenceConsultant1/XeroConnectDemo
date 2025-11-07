@@ -19,6 +19,23 @@ interface FinancialData {
   grossProfit: string;
 }
 
+function parseXeroValue(value: string): number {
+  if (!value || value === "") return 0;
+  
+  let cleanValue = value.trim();
+  let isNegative = false;
+  
+  if (cleanValue.startsWith("(") && cleanValue.endsWith(")")) {
+    isNegative = true;
+    cleanValue = cleanValue.slice(1, -1);
+  }
+  
+  cleanValue = cleanValue.replace(/,/g, "");
+  const numValue = parseFloat(cleanValue) || 0;
+  
+  return isNegative ? -numValue : numValue;
+}
+
 function parseProfitLossReport(report: any): FinancialData {
   const result: FinancialData = {
     revenue: "0.00",
@@ -40,19 +57,19 @@ function parseProfitLossReport(report: any): FinancialData {
         if (subRow.rowType === "SummaryRow") {
           const cells = subRow.cells || [];
           const label = cells[0]?.value?.toLowerCase() || "";
-          const value = cells[1]?.value || "0.00";
+          const valueStr = cells[1]?.value || "0.00";
+          const value = parseXeroValue(valueStr);
 
           if (label.includes("total income") || label.includes("total revenue")) {
-            result.revenue = value;
+            result.revenue = value.toFixed(2);
           } else if (label.includes("gross profit")) {
-            result.grossProfit = value;
+            result.grossProfit = value.toFixed(2);
           } else if (label.includes("net profit") || label.includes("net loss")) {
-            result.netProfit = value;
+            result.netProfit = value.toFixed(2);
           } else if (title.includes("expense") || title.includes("operating") || title.includes("cost of sales")) {
             if (label.includes("total")) {
-              const expenseValue = parseFloat(value.replace(/,/g, "")) || 0;
               const currentExpenses = parseFloat(result.expenses.replace(/,/g, "")) || 0;
-              result.expenses = (currentExpenses + Math.abs(expenseValue)).toFixed(2);
+              result.expenses = (currentExpenses + Math.abs(value)).toFixed(2);
             }
           }
         }
@@ -85,6 +102,8 @@ async function ensureValidToken() {
     expires_at: dbToken.expiresAt ?? undefined,
   };
 
+  await xero.setTokenSet(tokenSet);
+
   const expiresAtSeconds = tokenSet.expires_at;
   const nowMillis = Date.now();
   const bufferMillis = 60000;
@@ -98,15 +117,12 @@ async function ensureValidToken() {
         refreshToken: newTokenSet.refresh_token,
         expiresAt: newTokenSet.expires_at,
       });
-      await xero.setTokenSet(newTokenSet);
       console.log("[Auth] Token refreshed successfully and saved to database");
     } catch (error) {
       console.error("[Auth] Failed to refresh token:", error);
       await storage.clearXeroTokens();
       throw new Error("Token refresh failed");
     }
-  } else {
-    await xero.setTokenSet(tokenSet);
   }
 }
 
