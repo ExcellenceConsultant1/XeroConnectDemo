@@ -12,6 +12,57 @@ const xero = new XeroClient({
   scopes: ["accounting.transactions.read", "accounting.contacts.read", "accounting.settings.read", "accounting.reports.read"],
 });
 
+interface FinancialData {
+  revenue: string;
+  expenses: string;
+  netProfit: string;
+  grossProfit: string;
+}
+
+function parseProfitLossReport(report: any): FinancialData {
+  const result: FinancialData = {
+    revenue: "0.00",
+    expenses: "0.00",
+    netProfit: "0.00",
+    grossProfit: "0.00",
+  };
+
+  if (!report || !report.rows) {
+    return result;
+  }
+
+  for (const row of report.rows) {
+    if (row.rowType === "Section") {
+      const title = row.title?.toLowerCase() || "";
+      const rows = row.rows || [];
+
+      for (const subRow of rows) {
+        if (subRow.rowType === "SummaryRow") {
+          const cells = subRow.cells || [];
+          const label = cells[0]?.value?.toLowerCase() || "";
+          const value = cells[1]?.value || "0.00";
+
+          if (label.includes("total income") || label.includes("total revenue")) {
+            result.revenue = value;
+          } else if (label.includes("gross profit")) {
+            result.grossProfit = value;
+          } else if (label.includes("net profit") || label.includes("net loss")) {
+            result.netProfit = value;
+          } else if (title.includes("expense") || title.includes("operating") || title.includes("cost of sales")) {
+            if (label.includes("total")) {
+              const expenseValue = parseFloat(value.replace(/,/g, "")) || 0;
+              const currentExpenses = parseFloat(result.expenses.replace(/,/g, "")) || 0;
+              result.expenses = (currentExpenses + Math.abs(expenseValue)).toFixed(2);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  return result;
+}
+
 async function getFirstTenantId(): Promise<string> {
   await xero.updateTenants();
   const tenants = xero.tenants;
@@ -223,12 +274,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
           const plResponse = await xero.accountingApi.getReportProfitAndLoss(tenant.tenantId);
           const bsResponse = await xero.accountingApi.getReportBalanceSheet(tenant.tenantId);
           
+          const plReport = plResponse.body.reports?.[0] || null;
+          const financialData = parseProfitLossReport(plReport);
+          
           allReports.push({
             tenantId: tenant.tenantId,
             tenantName: tenant.tenantName,
             tenantType: tenant.tenantType,
-            profitLoss: plResponse.body.reports?.[0] || null,
+            profitLoss: plReport,
             balanceSheet: bsResponse.body.reports?.[0] || null,
+            financialData,
           });
           
           console.log(`[API] Successfully fetched reports for ${tenant.tenantName}`);
@@ -274,12 +329,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
           const plResponse = await xero.accountingApi.getReportProfitAndLoss(tenant.tenantId);
           const bsResponse = await xero.accountingApi.getReportBalanceSheet(tenant.tenantId);
           
+          const plReport = plResponse.body.reports?.[0] || null;
+          const financialData = parseProfitLossReport(plReport);
+          
           allReports.push({
             tenantId: tenant.tenantId,
             tenantName: tenant.tenantName,
             tenantType: tenant.tenantType,
-            profitLoss: plResponse.body.reports?.[0] || null,
+            profitLoss: plReport,
             balanceSheet: bsResponse.body.reports?.[0] || null,
+            financialData,
           });
           
           console.log(`[API] Successfully fetched reports for ${tenant.tenantName}`);
@@ -322,20 +381,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
           if (report.error) {
             doc.fontSize(12).fillColor('red').text(`Error: ${report.error}`).fillColor('black');
           } else {
-            doc.fontSize(14).fillColor('black').text('Profit & Loss Report', { underline: true });
+            doc.fontSize(14).fillColor('black').text('Financial Summary', { underline: true });
             doc.fontSize(10).text(`Report Date: ${report.profitLoss?.reportDate || 'N/A'}`);
-            doc.fontSize(10).text(`Report Name: ${report.profitLoss?.reportName || 'N/A'}`);
-            if (report.profitLoss?.rows) {
-              doc.fontSize(10).text(`Sections: ${report.profitLoss.rows.length}`);
+            doc.moveDown();
+            
+            if (report.financialData) {
+              doc.fontSize(12).fillColor('blue').text('Key Metrics:', { underline: true }).fillColor('black');
+              doc.fontSize(10).text(`Revenue:        $${report.financialData.revenue}`);
+              doc.fontSize(10).text(`Gross Profit:   $${report.financialData.grossProfit}`);
+              doc.fontSize(10).text(`Expenses:       $${report.financialData.expenses}`);
+              doc.fontSize(10).text(`Net Profit:     $${report.financialData.netProfit}`);
             }
             doc.moveDown();
             
-            doc.fontSize(14).text('Balance Sheet Report', { underline: true });
-            doc.fontSize(10).text(`Report Date: ${report.balanceSheet?.reportDate || 'N/A'}`);
-            doc.fontSize(10).text(`Report Name: ${report.balanceSheet?.reportName || 'N/A'}`);
-            if (report.balanceSheet?.rows) {
-              doc.fontSize(10).text(`Sections: ${report.balanceSheet.rows.length}`);
-            }
+            doc.fontSize(10).fillColor('gray').text('Balance Sheet:', { underline: true }).fillColor('black');
+            doc.fontSize(9).text(`Report Date: ${report.balanceSheet?.reportDate || 'N/A'}`);
           }
         });
         
@@ -354,8 +414,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const summarySheet = workbook.addWorksheet('Summary');
         summarySheet.columns = [
           { header: 'Organization', key: 'org', width: 30 },
-          { header: 'Type', key: 'type', width: 20 },
-          { header: 'Tenant ID', key: 'tenantId', width: 40 },
+          { header: 'Type', key: 'type', width: 15 },
+          { header: 'Revenue', key: 'revenue', width: 15 },
+          { header: 'Gross Profit', key: 'grossProfit', width: 15 },
+          { header: 'Expenses', key: 'expenses', width: 15 },
+          { header: 'Net Profit', key: 'netProfit', width: 15 },
           { header: 'Status', key: 'status', width: 15 },
         ];
         
@@ -365,7 +428,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
           summarySheet.addRow({
             org: report.tenantName,
             type: report.tenantType,
-            tenantId: report.tenantId,
+            revenue: report.financialData?.revenue || '0.00',
+            grossProfit: report.financialData?.grossProfit || '0.00',
+            expenses: report.financialData?.expenses || '0.00',
+            netProfit: report.financialData?.netProfit || '0.00',
             status: report.error ? 'Error' : 'Success',
           });
         });
@@ -378,27 +444,28 @@ export async function registerRoutes(app: Express): Promise<Server> {
             sheet.addRow(['Organization Report']);
             sheet.addRow(['Organization:', report.tenantName]);
             sheet.addRow(['Type:', report.tenantType]);
+            sheet.addRow(['Report Date:', report.profitLoss?.reportDate || 'N/A']);
             sheet.addRow(['Generated:', new Date().toLocaleString()]);
             sheet.addRow([]);
             
-            sheet.addRow(['Profit & Loss Report']);
-            sheet.addRow(['Report Date:', report.profitLoss?.reportDate || 'N/A']);
-            sheet.addRow(['Report Name:', report.profitLoss?.reportName || 'N/A']);
-            if (report.profitLoss?.rows) {
-              sheet.addRow(['Sections:', report.profitLoss.rows.length]);
-            }
+            sheet.addRow(['Financial Summary']);
+            sheet.addRow(['Metric', 'Amount']);
+            sheet.addRow(['Revenue', report.financialData?.revenue || '0.00']);
+            sheet.addRow(['Gross Profit', report.financialData?.grossProfit || '0.00']);
+            sheet.addRow(['Total Expenses', report.financialData?.expenses || '0.00']);
+            sheet.addRow(['Net Profit', report.financialData?.netProfit || '0.00']);
             sheet.addRow([]);
             
-            sheet.addRow(['Balance Sheet Report']);
+            sheet.addRow(['Balance Sheet']);
             sheet.addRow(['Report Date:', report.balanceSheet?.reportDate || 'N/A']);
-            sheet.addRow(['Report Name:', report.balanceSheet?.reportName || 'N/A']);
-            if (report.balanceSheet?.rows) {
-              sheet.addRow(['Sections:', report.balanceSheet.rows.length]);
-            }
             
             sheet.getRow(1).font = { bold: true, size: 14 };
-            sheet.getRow(6).font = { bold: true };
-            sheet.getRow(11).font = { bold: true };
+            sheet.getRow(7).font = { bold: true, size: 12 };
+            sheet.getRow(8).font = { bold: true };
+            sheet.getRow(14).font = { bold: true, size: 12 };
+            
+            sheet.getColumn(1).width = 20;
+            sheet.getColumn(2).width = 15;
           }
         });
         
