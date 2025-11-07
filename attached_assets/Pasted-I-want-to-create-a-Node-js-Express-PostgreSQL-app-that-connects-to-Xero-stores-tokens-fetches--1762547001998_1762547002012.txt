@@ -1,0 +1,189 @@
+I want to create a Node.js + Express + PostgreSQL app that connects to Xero, stores tokens, fetches reports for all organizations, and allows downloading reports as an Excel file.
+
+Please set up everything as below:
+
+⚙️ Dependencies
+
+Install the following:
+
+npm install express cors dotenv pg exceljs xero-node
+
+🗄️ .env file
+
+Add these environment variables:
+
+XERO_CLIENT_ID=your_client_id
+XERO_CLIENT_SECRET=your_client_secret
+XERO_REDIRECT_URI=https://your-replit-url/callback
+DATABASE_URL=postgresql://username:password@host:port/database
+PORT=5000
+
+
+⚠️ Make sure to replace https://your-replit-url with your actual Replit web URL and match it in your Xero Developer App Redirect URI.
+
+📂 server.js
+import express from "express";
+import cors from "cors";
+import dotenv from "dotenv";
+import pkg from "pg";
+import ExcelJS from "exceljs";
+import { XeroClient } from "xero-node";
+dotenv.config();
+
+const { Pool } = pkg;
+const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+const app = express();
+app.use(cors());
+app.use(express.json());
+
+const xero = new XeroClient({
+  clientId: process.env.XERO_CLIENT_ID,
+  clientSecret: process.env.XERO_CLIENT_SECRET,
+  redirectUris: [process.env.XERO_REDIRECT_URI],
+  scopes: "openid profile email accounting.reports.read accounting.transactions offline_access".split(" ")
+});
+
+// ✅ Initialize Database Table
+const initDB = async () => {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS xero_tokens (
+      id SERIAL PRIMARY KEY,
+      access_token TEXT,
+      refresh_token TEXT,
+      expires_at BIGINT
+    );
+  `);
+};
+initDB();
+
+// ✅ Step 1: Connect to Xero
+app.get("/connect", async (req, res) => {
+  const consentUrl = await xero.buildConsentUrl();
+  res.redirect(consentUrl);
+});
+
+// ✅ Step 2: Handle OAuth Callback
+app.get("/callback", async (req, res) => {
+  const tokenSet = await xero.apiCallback(req.url);
+  const tokenData = xero.readTokenSet();
+
+  await pool.query("DELETE FROM xero_tokens");
+  await pool.query(
+    "INSERT INTO xero_tokens (access_token, refresh_token, expires_at) VALUES ($1, $2, $3)",
+    [tokenData.access_token, tokenData.refresh_token, tokenData.expires_at]
+  );
+
+  await xero.updateTenants();
+  res.redirect("/dashboard");
+});
+
+// ✅ Helper: Load tokens and refresh if needed
+const loadXeroConnection = async () => {
+  const { rows } = await pool.query("SELECT * FROM xero_tokens LIMIT 1");
+  if (rows.length === 0) return false;
+
+  const { access_token, refresh_token, expires_at } = rows[0];
+  xero.setTokenSet({ access_token, refresh_token, expires_at });
+
+  if (Date.now() >= expires_at) {
+    const newSet = await xero.refreshToken();
+    await pool.query(
+      "UPDATE xero_tokens SET access_token=$1, refresh_token=$2, expires_at=$3 WHERE id=1",
+      [newSet.access_token, newSet.refresh_token, newSet.expires_at]
+    );
+  }
+  await xero.updateTenants();
+  return true;
+};
+
+// ✅ Step 3: Fetch All Reports
+app.get("/fetch-all-reports", async (req, res) => {
+  try {
+    const connected = await loadXeroConnection();
+    if (!connected) return res.status(401).send("Please connect to Xero first.");
+
+    const tenants = await xero.updateTenants();
+    const reports = [];
+
+    for (const t of tenants) {
+      const pnl = await xero.accountingApi.getReportProfitAndLoss(t.tenantId);
+      reports.push({
+        orgName: t.tenantName,
+        reportType: "Profit & Loss",
+        date: new Date().toLocaleDateString(),
+        revenue: pnl.body.reports[0].rows[0]?.cells[1]?.value || "—",
+        expenses: pnl.body.reports[0].rows[1]?.cells[1]?.value || "—",
+        netProfit: pnl.body.reports[0].rows[2]?.cells[1]?.value || "—"
+      });
+    }
+    res.json(reports);
+  } catch (err) {
+    console.error(err);
+    res.status(500).send("Error fetching reports");
+  }
+});
+
+// ✅ Step 4: Download Excel Report
+app.get("/download-xero-excel", async (req, res) => {
+  try {
+    const connected = await loadXeroConnection();
+    if (!connected) return res.status(401).send("Please connect to Xero first.");
+
+    const tenants = await xero.updateTenants();
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Xero Reports");
+    sheet.addRow(["Organization", "Report Type", "Date", "Revenue", "Expenses", "Net Profit"]);
+
+    for (const t of tenants) {
+      const pnl = await xero.accountingApi.getReportProfitAndLoss(t.tenantId);
+      const revenue = pnl.body.reports[0].rows[0]?.cells[1]?.value || "—";
+      const expenses = pnl.body.reports[0].rows[1]?.cells[1]?.value || "—";
+      const profit = pnl.body.reports[0].rows[2]?.cells[1]?.value || "—";
+      sheet.addRow([t.tenantName, "Profit & Loss", new Date().toLocaleDateString(), revenue, expenses, profit]);
+    }
+
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", "attachment; filename=xero_reports.xlsx");
+    await workbook.xlsx.write(res);
+    res.end();
+  } catch (error) {
+    console.error(error);
+    res.status(500).send("Error generating Excel file");
+  }
+});
+
+// ✅ Simple Dashboard
+app.get("/dashboard", (req, res) => {
+  res.send(`
+    <html>
+      <body style="font-family:sans-serif;text-align:center;padding:50px">
+        <h2>Xero Excel Integration</h2>
+        <button onclick="window.location.href='/fetch-all-reports'">Fetch All Reports (JSON)</button><br/><br/>
+        <button onclick="window.location.href='/download-xero-excel'">Download Excel Report</button><br/><br/>
+        <button onclick="window.location.href='/connect'">Reconnect Xero</button>
+      </body>
+    </html>
+  `);
+});
+
+app.listen(process.env.PORT, () => console.log(`✅ Server running on ${process.env.PORT}`));
+
+✅ Expected Behavior
+
+Go to /connect → Xero OAuth page → login & approve access.
+
+Redirect to /dashboard.
+
+Click “Fetch All Reports” → returns reports for all organizations.
+
+Click “Download Excel Report” → downloads Excel with all orgs’ Profit & Loss data.
+
+Tokens are saved to PostgreSQL and reused automatically (no need to reconnect).
+
+⚡ Optional Enhancements
+
+Add multiple report types (Balance Sheet, Invoices).
+
+Schedule automatic report downloads via CRON.
+
+Display report table in a React dashboard UI.
