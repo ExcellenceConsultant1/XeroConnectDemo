@@ -4,6 +4,8 @@ import { XeroClient } from "xero-node";
 import PDFDocument from "pdfkit";
 import ExcelJS from "exceljs";
 import { storage } from "./storage";
+import path from "path";
+import express from "express";
 
 const xero = new XeroClient({
   clientId: process.env.XERO_CLIENT_ID || "",
@@ -221,6 +223,63 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("[API] Error fetching GL:", error);
       res.status(500).json({ error: "Failed to fetch general ledger" });
+    }
+  });
+
+  app.get("/api/xero/general-ledger", async (req, res) => {
+    try {
+      const companyId = req.query.company_id as string;
+      
+      if (!companyId) {
+        return res.status(400).json({ error: "company_id parameter is required" });
+      }
+      
+      console.log(`[API] Fetching general ledger for company ${companyId}`);
+      await ensureValidToken();
+      await xero.updateTenants();
+      
+      const tenant = xero.tenants?.find(t => t.tenantId === companyId);
+      if (!tenant) {
+        return res.status(404).json({ error: "Company not found or not connected" });
+      }
+      
+      const accountsResponse = await xero.accountingApi.getAccounts(companyId);
+      const accounts = accountsResponse.body.accounts || [];
+      
+      const journalsResponse = await xero.accountingApi.getManualJournals(companyId);
+      const journals = journalsResponse.body.manualJournals || [];
+      
+      const ledgerEntries = [];
+      
+      for (const journal of journals) {
+        const date = journal.date ? new Date(journal.date).toLocaleDateString() : "";
+        
+        if (journal.journalLines) {
+          for (const line of journal.journalLines) {
+            const account = accounts.find(a => a.accountID === line.accountID);
+            const accountName = account ? account.name : line.accountCode || "Unknown";
+            
+            ledgerEntries.push({
+              date,
+              account: accountName,
+              debit: line.lineAmount && line.lineAmount > 0 ? line.lineAmount.toFixed(2) : "",
+              credit: line.lineAmount && line.lineAmount < 0 ? Math.abs(line.lineAmount).toFixed(2) : "",
+              description: line.description || journal.narration || ""
+            });
+          }
+        }
+      }
+      
+      console.log(`[API] GL entries fetched:`, ledgerEntries.length);
+      
+      res.json({
+        companyId,
+        companyName: tenant.tenantName,
+        ledgerEntries
+      });
+    } catch (error) {
+      console.error("[API] Error fetching general ledger:", error);
+      res.status(500).json({ error: "Failed to fetch general ledger data" });
     }
   });
 
@@ -507,6 +566,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
       console.error("[API] Error in download-reports:", error);
       res.status(500).json({ error: "Failed to download reports" });
     }
+  });
+
+  app.use("/excel-addin", express.static(path.join(process.cwd(), "excel-addin")));
+
+  app.get("/excel/taskpane", (_req, res) => {
+    res.sendFile(path.join(process.cwd(), "excel-addin", "public", "taskpane.html"));
+  });
+
+  app.get("/excel/dialog", (_req, res) => {
+    res.sendFile(path.join(process.cwd(), "excel-addin", "public", "dialog.html"));
+  });
+
+  app.get("/excel/manifest.xml", (_req, res) => {
+    res.sendFile(path.join(process.cwd(), "excel-addin", "manifest.xml"));
   });
 
   const httpServer = createServer(app);

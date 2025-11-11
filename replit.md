@@ -6,6 +6,8 @@ This is a Node.js web application that demonstrates OAuth2 integration with the 
 
 The application uses a full-stack TypeScript architecture with Express on the backend and React on the frontend, featuring a clean and minimal UI optimized for displaying financial data. Reports can be downloaded in multiple formats (JSON, PDF, Excel) with actual financial values.
 
+**Excel Web Add-in Integration**: Includes a complete Excel Web Add-in (`excel-addin/`) that adds a custom "Xero" ribbon tab in Excel, allowing users to import General Ledger data directly into spreadsheets through an interactive company selection dialog.
+
 ## User Preferences
 
 Preferred communication style: Simple, everyday language.
@@ -105,11 +107,18 @@ Preferred communication style: Simple, everyday language.
 - `POST /api/disconnect` - Clears stored tokens from database
 - `GET /api/invoices` - Fetches first 5 invoices (requires authentication)
 - `GET /api/gl` - Fetches general ledger accounts (requires authentication)
+- `GET /api/xero/general-ledger?company_id={id}` - Fetches GL entries for specific company (used by Excel add-in)
 - `GET /api/reports/profit-loss` - Fetches Profit & Loss report for first organization
 - `GET /api/reports/balance-sheet` - Fetches Balance Sheet report for first organization
 - `GET /api/connections` - Lists all connected Xero organizations
 - `GET /api/fetch-all-reports` - Fetches P&L and Balance Sheet for ALL organizations with parsed financial data
 - `GET /api/download-reports?format={json|pdf|excel}` - Downloads multi-organization reports with actual financial values
+
+**Excel Add-in Endpoints**:
+- `GET /excel/taskpane` - Serves Excel add-in task pane HTML
+- `GET /excel/dialog` - Serves company selection dialog HTML
+- `GET /excel/manifest.xml` - Serves Excel add-in manifest for sideloading
+- Static assets served at `/excel-addin/*`
 
 **Error Handling**:
 - Automatic token refresh on expiration
