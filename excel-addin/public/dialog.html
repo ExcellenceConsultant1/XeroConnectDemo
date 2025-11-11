@@ -95,6 +95,25 @@
             border-radius: 4px;
             margin-bottom: 15px;
         }
+        .not-connected {
+            text-align: center;
+        }
+        .not-connected h3 {
+            color: #333;
+            margin-bottom: 15px;
+        }
+        .not-connected p {
+            color: #666;
+            margin-bottom: 20px;
+            line-height: 1.6;
+        }
+        .connect-btn {
+            background-color: #28a745;
+            margin-bottom: 10px;
+        }
+        .connect-btn:hover {
+            background-color: #218838;
+        }
     </style>
 </head>
 <body>
@@ -103,6 +122,20 @@
         
         <div id="loadingMessage" class="loading">Loading companies...</div>
         <div id="errorMessage" class="error" style="display: none;"></div>
+        
+        <div id="notConnected" class="not-connected" style="display: none;">
+            <h3>⚠️ Not Connected to Xero</h3>
+            <p>You need to connect your Xero account before you can import data into Excel.</p>
+            <p><strong>Steps to connect:</strong></p>
+            <ol style="text-align: left; color: #666;">
+                <li>Click the button below to open the Xero Integration app</li>
+                <li>Click "Connect to Xero" and authorize your account</li>
+                <li>Come back to Excel and try importing again</li>
+            </ol>
+            <button id="openAppBtn" class="connect-btn" data-testid="button-open-app">Open Xero Integration App</button>
+            <button id="retryBtn" data-testid="button-retry">Retry Loading Companies</button>
+        </div>
+        
         <div id="companySelection" style="display: none;">
             <p class="info">Select a company to import general ledger data:</p>
             <ul id="companyList" class="company-list"></ul>

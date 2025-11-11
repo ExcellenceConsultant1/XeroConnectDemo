@@ -4,26 +4,59 @@ let selectedCompanyName = null;
 Office.onReady(() => {
     loadXeroCompanies();
     document.getElementById("confirmBtn").addEventListener("click", confirmSelection);
+    document.getElementById("openAppBtn").addEventListener("click", openMainApp);
+    document.getElementById("retryBtn").addEventListener("click", retryLoading);
 });
 
 async function loadXeroCompanies() {
     try {
-        const response = await fetch(`${window.location.origin}/api/connections`);
+        const statusResponse = await fetch(`${window.location.origin}/api/status`);
         
-        if (!response.ok) {
-            throw new Error(`Failed to fetch companies: ${response.status}`);
+        if (!statusResponse.ok) {
+            throw new Error(`Failed to check connection status: ${statusResponse.status}`);
         }
         
-        const data = await response.json();
+        const statusData = await statusResponse.json();
         
-        if (data.connections && data.connections.length > 0) {
-            displayCompanies(data.connections);
+        if (!statusData.connected) {
+            showNotConnected();
+            return;
+        }
+        
+        const connectionsResponse = await fetch(`${window.location.origin}/api/connections`);
+        
+        if (!connectionsResponse.ok) {
+            throw new Error(`Failed to fetch companies: ${connectionsResponse.status}`);
+        }
+        
+        const connectionsData = await connectionsResponse.json();
+        
+        if (connectionsData.connections && connectionsData.connections.length > 0) {
+            displayCompanies(connectionsData.connections);
         } else {
-            showError("No Xero companies found. Please connect to Xero first from the main application.");
+            showError("No Xero companies found. Please connect to at least one organization from the main application.");
         }
     } catch (error) {
         showError("Error loading companies: " + error.message);
     }
+}
+
+function retryLoading() {
+    document.getElementById("notConnected").style.display = "none";
+    document.getElementById("errorMessage").style.display = "none";
+    document.getElementById("loadingMessage").style.display = "block";
+    loadXeroCompanies();
+}
+
+function openMainApp() {
+    window.open(window.location.origin, '_blank');
+}
+
+function showNotConnected() {
+    document.getElementById("loadingMessage").style.display = "none";
+    document.getElementById("companySelection").style.display = "none";
+    document.getElementById("errorMessage").style.display = "none";
+    document.getElementById("notConnected").style.display = "block";
 }
 
 function displayCompanies(companies) {
