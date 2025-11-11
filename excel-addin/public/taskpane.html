@@ -78,6 +78,29 @@
             0% { transform: rotate(0deg); }
             100% { transform: rotate(360deg); }
         }
+        .selected-company {
+            background-color: #d4edda;
+            border-left: 4px solid #28a745;
+            padding: 15px;
+            margin: 15px 0;
+            border-radius: 4px;
+            display: none;
+        }
+        .selected-company.visible {
+            display: block;
+        }
+        .selected-company-label {
+            font-size: 12px;
+            color: #155724;
+            font-weight: bold;
+            margin-bottom: 5px;
+            text-transform: uppercase;
+        }
+        .selected-company-name {
+            font-size: 16px;
+            color: #155724;
+            font-weight: bold;
+        }
     </style>
 </head>
 <body>
@@ -85,6 +108,12 @@
         <h2>Xero General Ledger Import</h2>
         
         <button id="selectCompanyBtn" data-testid="button-select-company">Select Xero Company</button>
+        
+        <div id="selectedCompanyDisplay" class="selected-company">
+            <div class="selected-company-label">Selected Company:</div>
+            <div id="selectedCompanyName" class="selected-company-name" data-testid="text-selected-company"></div>
+        </div>
+        
         <button id="importGLBtn" data-testid="button-import-gl" disabled>Import General Ledger</button>
         
         <div id="status">

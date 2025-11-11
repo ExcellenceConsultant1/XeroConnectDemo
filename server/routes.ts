@@ -105,6 +105,7 @@ async function ensureValidToken() {
   };
 
   await xero.setTokenSet(tokenSet);
+  await xero.updateTenants();
 
   const expiresAtSeconds = tokenSet.expires_at;
   const nowMillis = Date.now();
@@ -120,6 +121,7 @@ async function ensureValidToken() {
         expiresAt: newTokenSet.expires_at,
       });
       console.log("[Auth] Token refreshed successfully and saved to database");
+      await xero.updateTenants();
     } catch (error) {
       console.error("[Auth] Failed to refresh token:", error);
       await storage.clearXeroTokens();

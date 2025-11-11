@@ -48,7 +48,10 @@ function processCompanySelection(arg) {
                 name: message.companyName
             };
             
-            updateStatus(`Selected: ${message.companyName}`, "success");
+            document.getElementById("selectedCompanyName").textContent = message.companyName;
+            document.getElementById("selectedCompanyDisplay").classList.add("visible");
+            
+            updateStatus("Company selected. Click 'Import General Ledger' to continue.", "info");
             document.getElementById("importGLBtn").disabled = false;
             
             if (dialog) {
